@@ -14,6 +14,8 @@ export interface AppConfig {
   readonly nodeEnv: string;
   readonly port: number;
   readonly corsOrigins: string[];
+  /** In-process expiration job (local server). Disabled on Lambda, where EventBridge triggers it. */
+  readonly runScheduler: boolean;
   readonly checkout: CheckoutSettings;
   readonly paymentProvider: PaymentProviderConfig;
 }
@@ -55,6 +57,7 @@ export const loadConfig = (env: Env = process.env): AppConfig => {
       .split(',')
       .map((origin) => origin.trim())
       .filter(Boolean),
+    runScheduler: env.RUN_SCHEDULER?.trim().toLowerCase() !== 'false',
     checkout: {
       baseFeeInCents: integer(env, 'BASE_FEE_IN_CENTS', 500_000),
       shippingCostInCents: integer(env, 'SHIPPING_COST_IN_CENTS', 1_000_000),
