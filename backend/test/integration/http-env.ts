@@ -14,6 +14,7 @@ export const testEnv = {
   WOMPI_INTEGRITY_SECRET: 'test_integrity_fake',
   PAYMENT_POLL_ATTEMPTS: '2',
   PAYMENT_POLL_INTERVAL_MS: '0',
+  RUN_SCHEDULER: 'false',
 };
 
 export const createHttpApp = async (
