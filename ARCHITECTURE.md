@@ -1,86 +1,88 @@
-# Architecture
+# Arquitectura
 
-## Overview
-
-Single-page checkout for one product catalogue with card payments processed through the payment provider Sandbox.
+La aplicación es una tienda de una sola página: el cliente ve un producto, paga con tarjeta en el Sandbox de la pasarela y recibe el resultado. El frontend es una SPA en React y el backend una API en NestJS sobre PostgreSQL.
 
 ```text
-Browser (React SPA)
-  |  HTTPS
-  |-- static assets ---------> CloudFront --> S3 (private, OAC)
-  |-- /api/* ----------------> API Gateway (HTTP API) --> Lambda (NestJS)
-  |                                                        |-- RDS PostgreSQL (private subnets)
-  |                                                        |-- Secrets Manager
-  |                                                        '-- Payment provider Sandbox API
-  '-- card tokenization -----> Payment provider Sandbox API (public key only)
-Payment provider --> webhook --> API Gateway --> Lambda
+Navegador (React SPA)
+  |-- archivos estáticos ----> CloudFront --> S3 (privado)
+  |-- /api/* ----------------> API Gateway --> Lambda (NestJS)
+  |                                              |-- RDS PostgreSQL (subred privada)
+  |                                              |-- Secrets Manager
+  |                                              '-- API de la pasarela (Sandbox)
+  '-- tokenización de tarjeta --> API de la pasarela (solo llave pública)
+
+Pasarela --> webhook --> API Gateway --> Lambda
 ```
 
-The card number and CVC go from the browser straight to the provider's tokenization endpoint. The backend only receives a single-use card token.
+Los datos de la tarjeta salen del navegador directo hacia la pasarela para tokenizarse. Al backend solo llega el token, nunca el número ni el CVC.
 
-## Backend: hexagonal architecture (Ports & Adapters)
+## Backend
+
+Usé arquitectura hexagonal (puertos y adaptadores). La idea es que las reglas del negocio no sepan nada de NestJS, Prisma ni de la pasarela, y así se pueden probar solas.
 
 ```text
 backend/src
-├── domain/            Pure TypeScript. No NestJS, Prisma or provider imports.
-│   ├── entities/      Product, Customer, Transaction, Order, Delivery + business rules
-│   ├── value-objects/ TransactionStatus, Quantity
-│   ├── errors/        Typed domain errors (code + message)
-│   └── ports/         Interfaces the application needs (repositories, gateway, clock...)
-├── application/
-│   ├── use-cases/     One class per operation, framework free, returning Result<T, DomainError>
-│   └── services/      PaymentOutcomeService (shared by payment, webhook and reconciliation)
+├── domain/          Entidades, value objects, errores y puertos (interfaces). TypeScript puro.
+├── application/     Casos de uso. Cada uno devuelve un Result en vez de lanzar excepciones.
 ├── adapters/
-│   ├── inbound/http/      Thin NestJS controllers + DTOs (validation, Swagger)
-│   ├── inbound/webhooks/  Provider notification endpoint
-│   └── outbound/          Prisma repositories, provider HTTP gateway, event signature verifier
-├── infrastructure/    Configuration, Prisma client, logging, Lambda handler, scheduler
-└── shared/            Result type and Railway helper (ROP)
+│   ├── inbound/     Controladores HTTP y webhook (delgados, solo validan y traducen).
+│   └── outbound/    Repositorios Prisma, cliente HTTP de la pasarela, verificación de firmas.
+├── infrastructure/  Configuración, cliente Prisma, logs, handler de Lambda.
+└── shared/          Tipo Result y utilidades para encadenar pasos.
 ```
 
-Dependency rule: `adapters` and `infrastructure` depend on `application` and `domain`. Nothing in `domain` depends outward. NestJS wires the ports to adapters with `useFactory` providers, so use cases stay plain classes.
+Las dependencias apuntan hacia adentro: los adaptadores conocen el dominio, pero el dominio no conoce a nadie. NestJS solo se usa para conectar cada puerto con su adaptador (`useFactory`), por eso los casos de uso son clases normales.
 
-## Railway Oriented Programming
+### Railway Oriented Programming
 
-`shared/result.ts` defines `Result<T, E> = Ok<T> | Err<E>` and a `Railway` pipeline. Each use case step returns a `Result`; the first failure short-circuits the rest. Example (`CreateTransactionUseCase`):
+`shared/result.ts` define `Result<T, E>`, que puede ser éxito (`ok`) o error (`err`), y un pequeño `Railway` para encadenar pasos asíncronos. Si un paso falla, los siguientes no se ejecutan. Por ejemplo, crear una transacción es:
 
 ```text
-validateQuantity -> loadProduct -> ensureSellable -> ensureStock -> loadCustomer -> reserve
+validar cantidad -> cargar producto -> verificar que esté activo -> verificar stock
+  -> cargar cliente -> reservar stock y crear la transacción
 ```
 
-Controllers translate a `DomainError.code` into an HTTP status in one place. Exceptions are only used for infrastructure failures (database down, unexpected bugs), which a global filter turns into a generic 500.
+Los errores de negocio tienen un código (`INSUFFICIENT_STOCK`, `TRANSACTION_NOT_FOUND`, etc.) y el controlador lo traduce a un código HTTP en un solo lugar. Las excepciones quedan para fallas reales de infraestructura, como la base de datos caída, y terminan en un 500 genérico.
 
-## Payment flow
+## Flujo de pago
 
-1. `POST /api/customers` creates or updates the customer by email.
-2. `POST /api/transactions` (optional `Idempotency-Key` header): the server validates product, quantity and stock, computes `amount + base fee + shipping`, and in one database transaction reserves stock and creates the `PENDING` transaction, a `PENDING` order and a `PENDING` delivery. It returns a unique reference.
-3. The browser loads the acceptance contracts from `GET /api/payments/acceptance-tokens`, the user accepts them, and the browser tokenizes the card with the provider using the public key.
-4. `POST /api/payments` with the reference and card token. The server atomically claims the transaction (one payment per transaction), signs the request with the integrity secret, creates the provider transaction with the private key, then polls the provider for a short time.
-5. The final status is applied atomically and idempotently:
-   - `UPDATE transactions SET status = X WHERE reference = ? AND status = 'PENDING'`. If no row changes, the transaction was already final and nothing else happens.
-   - `APPROVED`: reserved stock is consumed, the order becomes `CONFIRMED` and the delivery `ASSIGNED`.
-   - `DECLINED`, `VOIDED`, `ERROR`, `EXPIRED`: the reserved stock returns to available stock, and the order and delivery become `CANCELLED`.
-6. `GET /api/payments/:reference` reconciles a pending transaction by asking the provider. The webhook `POST /api/webhooks/payments` does the same when the provider notifies, after verifying the SHA-256 checksum with the events secret.
-7. A scheduled job expires reservations that never reached the provider and reconciles old pending ones.
+1. `POST /api/customers` crea el cliente o lo actualiza si el correo ya existe.
+2. `POST /api/transactions` valida producto, cantidad y stock, y calcula el total en el servidor: precio x cantidad + tarifa base + envío. En una sola transacción de base de datos reserva el stock y crea la transacción, la orden y la entrega en estado `PENDING`. Devuelve una referencia única. Acepta un header `Idempotency-Key` para que un reintento no reserve dos veces.
+3. El frontend pide los contratos de aceptación (`GET /api/payments/acceptance-tokens`), el usuario los acepta y el navegador tokeniza la tarjeta con la llave pública.
+4. `POST /api/payments` recibe la referencia y el token. El backend marca la transacción como "pago solicitado" de forma atómica, así que un doble clic no cobra dos veces. Luego firma el pago con el secreto de integridad, lo crea en la pasarela con la llave privada y consulta el estado unos segundos.
+5. Cuando llega un estado final, se aplica en una sola operación:
+   - `APPROVED`: el stock reservado se descuenta, la orden pasa a `CONFIRMED` y la entrega a `ASSIGNED`.
+   - `DECLINED`, `VOIDED`, `ERROR` o `EXPIRED`: el stock vuelve a estar disponible y la orden y la entrega se cancelan.
+6. Si el pago queda pendiente, `GET /api/payments/:reference` le pregunta a la pasarela y actualiza. El webhook `POST /api/webhooks/payments` hace lo mismo cuando la pasarela notifica, después de verificar el checksum SHA-256 con el secreto de eventos.
+7. Un proceso programado libera las reservas vencidas que nunca llegaron a la pasarela y reconcilia las que siguen pendientes.
 
-Before any provider status is applied, `PaymentOutcomeService` checks that the reference, the amount in cents and the provider transaction id match the local record.
+Antes de aplicar cualquier estado que venga de la pasarela se compara la referencia, el monto en centavos y el id de la transacción con lo que tenemos guardado. Si algo no coincide, se ignora.
 
-## Inventory consistency
+Si la pasarela rechaza la solicitud (por ejemplo, un token inválido), la transacción queda en `ERROR` y se libera el stock. Si en cambio hay un error de red, no sabemos si el cobro se hizo, así que la reserva se mantiene hasta que el webhook o la reconciliación aclaren el estado.
 
-- Reservation is a single conditional statement: `available_stock = available_stock - q WHERE available_stock >= q`. Two buyers cannot both take the last unit. The second update matches zero rows and gets `409 INSUFFICIENT_STOCK`.
-- Database `CHECK` constraints keep `available_stock >= 0` and `reserved_stock >= 0`.
-- Status transitions are guarded by `status = 'PENDING'`, so duplicate webhooks, polling and retries never consume or release stock twice. `payment_events.event_key` is unique and keeps an audit trail of every notification.
+## Inventario
 
-## AWS infrastructure decisions
+Aquí está la parte más delicada, porque dos clientes pueden intentar comprar la última unidad al mismo tiempo.
 
-| Concern | Decision | Reason |
-|---|---|---|
-| Lambda to RDS | Lambda in private subnets of a dedicated VPC, RDS in private subnets, security group allows 5432 only from the Lambda SG | The database is never public |
-| Lambda outbound (provider API, Secrets Manager) | NAT instance (t4g.nano) in a public subnet | A NAT Gateway costs about US$32/month plus data; for a sandbox demo the NAT instance costs about US$3/month. Trade-off: single instance, no managed high availability |
-| Connections | Prisma `connection_limit=1` per Lambda container, reserved concurrency limit | Avoids exhausting `db.t4g.micro` connections without paying for RDS Proxy |
-| Secrets | One Secrets Manager secret (DB URL, provider keys), read at cold start | No secrets in code, templates or plain environment variables |
-| Migrations and seed | Run from a dedicated Lambda invocation (`migrate` handler) inside the VPC | The database is private, so migrations must run from inside the VPC |
-| Frontend | Private S3 bucket + CloudFront with Origin Access Control and a response headers policy (HSTS, CSP, X-Frame-Options...) | HTTPS and security headers without a custom domain |
-| API | API Gateway HTTP API, routed by CloudFront under `/api/*` | Same origin for the SPA and the API, HTTPS everywhere |
+- La reserva es un único `UPDATE ... SET available_stock = available_stock - q WHERE available_stock >= q`. Si dos compras llegan juntas, PostgreSQL bloquea la fila y la segunda ya no cumple la condición, así que recibe `409 INSUFFICIENT_STOCK`.
+- El cambio de estado de una transacción solo ocurre si sigue en `PENDING` (`WHERE status = 'PENDING'`). Si llega un webhook repetido, o el webhook y la consulta llegan a la vez, solo uno aplica el cambio y el stock no se toca dos veces.
+- La tabla `payment_events` guarda cada notificación con una clave única, para auditoría y para descartar duplicados.
+- La base de datos tiene restricciones `CHECK`: el stock nunca puede quedar negativo y el total siempre debe ser igual a la suma de sus partes.
 
-Final costs are confirmed with the user before deployment.
+Esto está probado contra PostgreSQL real: 6 compras simultáneas para 3 unidades venden exactamente 3, y de 5 solicitudes de pago simultáneas solo una gana.
+
+## Infraestructura en AWS
+
+La base de datos va en subredes privadas y Lambda dentro de la misma VPC. El grupo de seguridad de RDS solo acepta conexiones al puerto 5432 desde el grupo de seguridad de Lambda.
+
+El problema es que Lambda dentro de una VPC no tiene salida a internet, y la necesita para llamar a la pasarela y a Secrets Manager. Un NAT Gateway resuelve eso, pero cuesta unos 32 USD al mes más el tráfico. Para una demo en Sandbox elegí una instancia NAT (t4g.nano, unos 3 USD al mes). Es una sola instancia sin alta disponibilidad administrada, algo aceptable para este caso pero no para producción.
+
+Otras decisiones:
+
+- Conexiones: cada contenedor de Lambda abre una sola conexión (`connection_limit=1`) y la concurrencia de la función está limitada, para no agotar las conexiones de una `db.t4g.micro` sin tener que pagar RDS Proxy.
+- Secretos: un solo secreto en Secrets Manager con la URL de la base de datos y las llaves de la pasarela, leído cuando arranca la Lambda. Nada queda en el código, en las plantillas ni en variables de entorno en texto plano.
+- Migraciones y seed: como la base es privada, se ejecutan desde una invocación de Lambda dentro de la VPC y no desde un equipo local.
+- Frontend: bucket S3 privado servido por CloudFront con Origin Access Control y una política de encabezados de seguridad (HSTS, CSP, X-Frame-Options, etc.).
+- API: CloudFront enruta `/api/*` hacia API Gateway, así el frontend y la API comparten origen y todo va por HTTPS.
+
+Los costos finales se confirman antes de desplegar.
