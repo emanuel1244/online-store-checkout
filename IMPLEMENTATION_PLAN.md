@@ -34,9 +34,9 @@ Estado: `[ ]` pendiente, `[~]` en curso, `[x]` terminado y verificado.
 
 ## Ramas
 `main` / `develop` / `docs/project-documentation` / `feature/backend-domain` / `feature/backend-inventory` / `feature/backend-transactions` / `feature/payment-integration` / `feature/payment-webhooks` / `feature/frontend-*` / `test/*` / `infra/aws-deployment`.
-Integración mediante PR en GitHub cuando exista el remoto (requiere autorización para crearlo).
+Remoto: https://github.com/emanuel1244/online-store-checkout (privado hasta la entrega, autorizado por el usuario). Cada rama se integra en `develop` mediante PR; `develop` pasa a `main` en la entrega.
 
 ## Bloqueos y datos que necesito del usuario
 1. Llaves Sandbox en `backend/.env` y `frontend/.env` locales (nunca en el chat).
 2. Autorización de costos AWS (Fase 7).
-3. Autorización para crear el repositorio público (Fase 8).
+3. Autorización para cambiar el repositorio a público (Fase 8).
