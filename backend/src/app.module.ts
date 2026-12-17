@@ -20,6 +20,21 @@ import {
   GetProductUseCase,
   ListProductsUseCase,
 } from './application/use-cases/product.use-cases';
+import { PaymentsController } from './adapters/inbound/http/payments.controller';
+import { PaymentWebhookController } from './adapters/inbound/webhooks/payment-webhook.controller';
+import { WompiEventVerifier } from './adapters/outbound/payments/wompi-event.verifier';
+import { WompiPaymentGateway } from './adapters/outbound/payments/wompi-payment.gateway';
+import { PaymentOutcomeService } from './application/services/payment-outcome.service';
+import { ExpireReservationsUseCase } from './application/use-cases/expire-reservations.use-case';
+import { ProcessPaymentUseCase } from './application/use-cases/process-payment.use-case';
+import {
+  GetAcceptanceTokensUseCase,
+  GetPaymentStatusUseCase,
+  HandlePaymentEventUseCase,
+} from './application/use-cases/payment-status.use-cases';
+import { PAYMENT_EVENT_VERIFIER } from './domain/ports/payment-event-verifier.port';
+import { PAYMENT_GATEWAY } from './domain/ports/payment-gateway.port';
+import { ReservationsScheduler } from './infrastructure/scheduling/reservations.scheduler';
 import { CUSTOMER_REPOSITORY } from './domain/ports/customer-repository.port';
 import { PRODUCT_REPOSITORY } from './domain/ports/product-repository.port';
 import { CLOCK, REFERENCE_GENERATOR } from './domain/ports/system.port';
@@ -43,6 +58,43 @@ const adapters: Provider[] = [
   { provide: TRANSACTION_REPOSITORY, inject: [PrismaService], useFactory: (p: PrismaService) => new PrismaTransactionRepository(p) },
   { provide: CLOCK, useClass: SystemClock },
   { provide: REFERENCE_GENERATOR, useClass: RandomReferenceGenerator },
+  { provide: PAYMENT_GATEWAY, inject: [APP_CONFIG], useFactory: (c: AppConfig) => new WompiPaymentGateway(c.paymentProvider) },
+  {
+    provide: PAYMENT_EVENT_VERIFIER,
+    inject: [APP_CONFIG],
+    useFactory: (c: AppConfig) => new WompiEventVerifier(c.paymentProvider.eventsSecret),
+  },
+];
+
+const paymentUseCases: Provider[] = [
+  useCase(PaymentOutcomeService, [TRANSACTION_REPOSITORY], (r) => new PaymentOutcomeService(r)),
+  useCase(GetAcceptanceTokensUseCase, [PAYMENT_GATEWAY], (g) => new GetAcceptanceTokensUseCase(g)),
+  useCase(
+    ProcessPaymentUseCase,
+    [TRANSACTION_REPOSITORY, PAYMENT_GATEWAY, PaymentOutcomeService, CLOCK, APP_CONFIG],
+    (transactions, gateway, outcomes, clock, config: AppConfig) =>
+      new ProcessPaymentUseCase(transactions, gateway, outcomes, clock, config.checkout),
+  ),
+  useCase(
+    GetPaymentStatusUseCase,
+    [TRANSACTION_REPOSITORY, PAYMENT_GATEWAY, PaymentOutcomeService],
+    (transactions, gateway, outcomes) => new GetPaymentStatusUseCase(transactions, gateway, outcomes),
+  ),
+  useCase(
+    HandlePaymentEventUseCase,
+    [PAYMENT_EVENT_VERIFIER, TRANSACTION_REPOSITORY, PaymentOutcomeService],
+    (verifier, transactions, outcomes) => new HandlePaymentEventUseCase(verifier, transactions, outcomes),
+  ),
+  useCase(
+    ExpireReservationsUseCase,
+    [TRANSACTION_REPOSITORY, GetPaymentStatusUseCase, CLOCK],
+    (transactions, status, clock) => new ExpireReservationsUseCase(transactions, status, clock),
+  ),
+  useCase(
+    ReservationsScheduler,
+    [ExpireReservationsUseCase, APP_CONFIG],
+    (job, config: AppConfig) => new ReservationsScheduler(job, config.runScheduler),
+  ),
 ];
 
 const useCases: Provider[] = [
@@ -63,8 +115,16 @@ const useCases: Provider[] = [
 
 @Module({
   imports: [ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 120 }])],
-  controllers: [ProductsController, CustomersController, TransactionsController, OrdersController, HealthController],
-  providers: [...adapters, ...useCases, { provide: APP_GUARD, useClass: ThrottlerGuard }],
-  exports: [...adapters],
+  controllers: [
+    ProductsController,
+    CustomersController,
+    TransactionsController,
+    PaymentsController,
+    PaymentWebhookController,
+    OrdersController,
+    HealthController,
+  ],
+  providers: [...adapters, ...useCases, ...paymentUseCases, { provide: APP_GUARD, useClass: ThrottlerGuard }],
+  exports: [...adapters, ExpireReservationsUseCase],
 })
 export class AppModule {}
