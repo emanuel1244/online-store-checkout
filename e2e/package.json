@@ -1,0 +1,15 @@
+{
+  "name": "checkout-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test": "playwright test --project=mocked --project=layout",
+    "test:sandbox": "playwright test --project=sandbox",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.49.1",
+    "@types/node": "22.18.1",
+    "typescript": "5.9.3"
+  }
+}
