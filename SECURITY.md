@@ -77,6 +77,10 @@ Resumen de las medidas aplicadas, organizado por los riesgos del OWASP Top 10 (2
 - Las Lambdas están en subredes privadas y salen a internet por una instancia NAT, que solo acepta tráfico de la VPC. La instancia exige IMDSv2.
 - El bucket del frontend es privado y solo CloudFront lo lee, mediante Origin Access Control.
 
+## Verificación externa
+
+[Mozilla Observatory](https://developer.mozilla.org/en-US/observatory/analyze?host=d28gf7r7w2xi0.cloudfront.net) sobre la URL desplegada: **A+ (115 puntos), 12 de 12 pruebas superadas, ninguna fallida**.
+
 ## Limitaciones conocidas
 
 - **Tokenización:** se usa la tokenización simple por HTTPS. La pasarela recomienda la tokenización cifrada con JWE, que está pendiente como mejora.

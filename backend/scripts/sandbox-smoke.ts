@@ -18,15 +18,19 @@ const env = Object.fromEntries(
 );
 const API = process.env.API_URL ?? `http://localhost:${env.PORT ?? 3000}/api`;
 
-const json = async (url: string, init?: RequestInit): Promise<{ status: number; body: any }> => {
+// Manual script that prints untyped JSON from two different APIs; a loose type keeps it short.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type JsonBody = any;
+
+const json = async (url: string, init?: RequestInit): Promise<{ status: number; body: JsonBody }> => {
   const response = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } });
   return { status: response.status, body: await response.json().catch(() => null) };
 };
 
 const tokenize = async (number: string): Promise<string> => {
-  const { status, body } = await json(`${env.WOMPI_API_URL}/tokens/cards`, {
+  const { status, body } = await json(`${env.PAYMENT_API_URL}/tokens/cards`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${env.WOMPI_PUBLIC_KEY}` },
+    headers: { Authorization: `Bearer ${env.PAYMENT_PUBLIC_KEY}` },
     body: JSON.stringify({ number, cvc: '123', exp_month: '12', exp_year: '29', card_holder: 'Prueba Sandbox' }),
   });
   if (status >= 300) throw new Error(`Tokenization failed: ${status} ${JSON.stringify(body?.error ?? body)}`);

@@ -22,6 +22,22 @@ const valueAt = (source: unknown, path: string): unknown =>
     source,
   );
 
+interface SignatureParts {
+  properties: string[];
+  checksum: string;
+  timestamp: number;
+}
+
+/** Returns the signature parts only when they are well formed; the header checksum wins over the body. */
+const readSignature = (event: ProviderEvent, checksumHeader: string | undefined): SignatureParts | null => {
+  const properties = event.signature?.properties;
+  const checksum = checksumHeader ?? event.signature?.checksum;
+  const validProperties = Array.isArray(properties) && properties.every((p) => typeof p === 'string');
+  return validProperties && typeof checksum === 'string' && typeof event.timestamp === 'number'
+    ? { properties: properties as string[], checksum, timestamp: event.timestamp }
+    : null;
+};
+
 const sameHex = (a: string, b: string): boolean => {
   const left = Buffer.from(a.toLowerCase());
   const right = Buffer.from(b.toLowerCase());
@@ -33,27 +49,21 @@ const sameHex = (a: string, b: string): boolean => {
  * (read from `data`), followed by the timestamp and the events secret.
  * The property list is taken from each event, as the provider documentation requires.
  */
-export class WompiEventVerifier implements PaymentEventVerifier {
+export class ProviderEventVerifier implements PaymentEventVerifier {
   constructor(private readonly eventsSecret: string) {}
 
   verify(body: unknown, checksumHeader: string | undefined): Result<VerifiedPaymentEvent, DomainError> {
     const event = (body ?? {}) as ProviderEvent;
-    const properties = event.signature?.properties;
-    const checksum = checksumHeader ?? event.signature?.checksum;
-    if (
-      !Array.isArray(properties) ||
-      properties.some((p) => typeof p !== 'string') ||
-      typeof checksum !== 'string' ||
-      typeof event.timestamp !== 'number'
-    ) {
+    const signature = readSignature(event, checksumHeader);
+    if (!signature) {
       return err(Errors.invalidEventSignature());
     }
     const concatenated =
-      properties.map((path: string) => String(valueAt(event.data, path) ?? '')).join('') +
-      String(event.timestamp) +
+      signature.properties.map((path) => String(valueAt(event.data, path) ?? '')).join('') +
+      String(signature.timestamp) +
       this.eventsSecret;
     const expected = createHash('sha256').update(concatenated).digest('hex');
-    if (!sameHex(expected, checksum)) {
+    if (!sameHex(expected, signature.checksum)) {
       return err(Errors.invalidEventSignature());
     }
 

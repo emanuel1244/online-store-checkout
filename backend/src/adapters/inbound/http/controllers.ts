@@ -20,7 +20,7 @@ import {
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { CreateCustomerUseCase } from '../../../application/use-cases/customer.use-cases';
+import { CreateCustomerUseCase, GetCustomerUseCase } from '../../../application/use-cases/customer.use-cases';
 import { CreateTransactionUseCase } from '../../../application/use-cases/create-transaction.use-case';
 import { GetDeliveryUseCase, GetOrderUseCase } from '../../../application/use-cases/order.use-cases';
 import { GetTransactionUseCase } from '../../../application/use-cases/payment-status.use-cases';
@@ -77,12 +77,22 @@ export class ProductsController {
 @ApiTags('Customers')
 @Controller('customers')
 export class CustomersController {
-  constructor(@Inject(CreateCustomerUseCase) private readonly createCustomer: CreateCustomerUseCase) {}
+  constructor(
+    @Inject(CreateCustomerUseCase) private readonly createCustomer: CreateCustomerUseCase,
+    @Inject(GetCustomerUseCase) private readonly getCustomer: GetCustomerUseCase,
+  ) {}
 
   @Post()
   @ApiCreatedResponse({ type: CustomerResponse, description: 'Created, or updated when the email exists' })
   async create(@Body() body: CreateCustomerDto): Promise<CustomerResponse> {
     return CustomerResponse.from(await this.createCustomer.execute(body));
+  }
+
+  @Get(':id')
+  @ApiOkResponse({ type: CustomerResponse, description: 'Public profile only (no email or phone)' })
+  @ApiNotFoundResponse({ type: ErrorResponse })
+  async get(@Param('id', uuid) id: string): Promise<CustomerResponse> {
+    return CustomerResponse.from(unwrap(await this.getCustomer.execute(id)));
   }
 }
 

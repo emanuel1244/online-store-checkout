@@ -11,7 +11,7 @@ import {
 import { PrismaCustomerRepository } from './adapters/outbound/persistence/prisma-customer.repository';
 import { PrismaProductRepository } from './adapters/outbound/persistence/prisma-product.repository';
 import { PrismaTransactionRepository } from './adapters/outbound/persistence/prisma-transaction.repository';
-import { CreateCustomerUseCase } from './application/use-cases/customer.use-cases';
+import { CreateCustomerUseCase, GetCustomerUseCase } from './application/use-cases/customer.use-cases';
 import { CreateTransactionUseCase } from './application/use-cases/create-transaction.use-case';
 import { GetDeliveryUseCase, GetOrderUseCase } from './application/use-cases/order.use-cases';
 import { GetTransactionUseCase } from './application/use-cases/payment-status.use-cases';
@@ -22,8 +22,8 @@ import {
 } from './application/use-cases/product.use-cases';
 import { PaymentsController } from './adapters/inbound/http/payments.controller';
 import { PaymentWebhookController } from './adapters/inbound/webhooks/payment-webhook.controller';
-import { WompiEventVerifier } from './adapters/outbound/payments/wompi-event.verifier';
-import { WompiPaymentGateway } from './adapters/outbound/payments/wompi-payment.gateway';
+import { ProviderEventVerifier } from './adapters/outbound/payments/provider-event.verifier';
+import { ProviderPaymentGateway } from './adapters/outbound/payments/provider-payment.gateway';
 import { PaymentOutcomeService } from './application/services/payment-outcome.service';
 import { ExpireReservationsUseCase } from './application/use-cases/expire-reservations.use-case';
 import { ProcessPaymentUseCase } from './application/use-cases/process-payment.use-case';
@@ -58,11 +58,11 @@ const adapters: Provider[] = [
   { provide: TRANSACTION_REPOSITORY, inject: [PrismaService], useFactory: (p: PrismaService) => new PrismaTransactionRepository(p) },
   { provide: CLOCK, useClass: SystemClock },
   { provide: REFERENCE_GENERATOR, useClass: RandomReferenceGenerator },
-  { provide: PAYMENT_GATEWAY, inject: [APP_CONFIG], useFactory: (c: AppConfig) => new WompiPaymentGateway(c.paymentProvider) },
+  { provide: PAYMENT_GATEWAY, inject: [APP_CONFIG], useFactory: (c: AppConfig) => new ProviderPaymentGateway(c.paymentProvider) },
   {
     provide: PAYMENT_EVENT_VERIFIER,
     inject: [APP_CONFIG],
-    useFactory: (c: AppConfig) => new WompiEventVerifier(c.paymentProvider.eventsSecret),
+    useFactory: (c: AppConfig) => new ProviderEventVerifier(c.paymentProvider.eventsSecret),
   },
 ];
 
@@ -102,6 +102,7 @@ const useCases: Provider[] = [
   useCase(GetProductUseCase, [PRODUCT_REPOSITORY], (r) => new GetProductUseCase(r)),
   useCase(GetProductInventoryUseCase, [PRODUCT_REPOSITORY], (r) => new GetProductInventoryUseCase(r)),
   useCase(CreateCustomerUseCase, [CUSTOMER_REPOSITORY], (r) => new CreateCustomerUseCase(r)),
+  useCase(GetCustomerUseCase, [CUSTOMER_REPOSITORY], (r) => new GetCustomerUseCase(r)),
   useCase(GetTransactionUseCase, [TRANSACTION_REPOSITORY], (r) => new GetTransactionUseCase(r)),
   useCase(GetOrderUseCase, [TRANSACTION_REPOSITORY], (r) => new GetOrderUseCase(r)),
   useCase(GetDeliveryUseCase, [TRANSACTION_REPOSITORY], (r) => new GetDeliveryUseCase(r)),

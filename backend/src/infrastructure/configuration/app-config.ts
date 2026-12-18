@@ -45,8 +45,8 @@ const integer = (env: Env, name: string, fallback: number): number => {
 /** Reads and validates configuration once at startup; the app refuses to start with bad config. */
 export const loadConfig = (env: Env = process.env): AppConfig => {
   required(env, 'DATABASE_URL');
-  const apiUrl = required(env, 'WOMPI_API_URL');
-  const publicKey = required(env, 'WOMPI_PUBLIC_KEY');
+  const apiUrl = required(env, 'PAYMENT_API_URL');
+  const publicKey = required(env, 'PAYMENT_PUBLIC_KEY');
   if (/prod/i.test(publicKey) || /production/i.test(apiUrl)) {
     throw new Error('Only Sandbox payment credentials are allowed');
   }
@@ -69,9 +69,9 @@ export const loadConfig = (env: Env = process.env): AppConfig => {
     paymentProvider: {
       apiUrl: apiUrl.replace(/\/+$/, ''),
       publicKey,
-      privateKey: required(env, 'WOMPI_PRIVATE_KEY'),
-      eventsSecret: required(env, 'WOMPI_EVENTS_SECRET'),
-      integritySecret: required(env, 'WOMPI_INTEGRITY_SECRET'),
+      privateKey: required(env, 'PAYMENT_PRIVATE_KEY'),
+      eventsSecret: required(env, 'PAYMENT_EVENTS_SECRET'),
+      integritySecret: required(env, 'PAYMENT_INTEGRITY_SECRET'),
     },
   };
 };

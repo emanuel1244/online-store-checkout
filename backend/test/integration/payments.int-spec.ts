@@ -30,7 +30,7 @@ const pay = (reference: string) =>
 
 const signedEvent = (reference: string, status: string, providerId = 'prov-1') => {
   const timestamp = Math.floor(Date.now() / 1000);
-  const checksum = createHash('sha256').update(`${providerId}${status}${TOTAL}${timestamp}${testEnv.WOMPI_EVENTS_SECRET}`).digest('hex');
+  const checksum = createHash('sha256').update(`${providerId}${status}${TOTAL}${timestamp}${testEnv.PAYMENT_EVENTS_SECRET}`).digest('hex');
   return {
     event: 'transaction.updated',
     data: { transaction: { id: providerId, reference, status, amount_in_cents: TOTAL } },
