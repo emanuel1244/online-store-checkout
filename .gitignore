@@ -13,3 +13,5 @@ coverage/
 cdk.out/
 *.pdf
 *.zip
+test-results/
+playwright-report/

@@ -1,42 +1,26 @@
-# Implementation Plan
+# Plan de implementación
 
-Estado: `[ ]` pendiente, `[~]` en curso, `[x]` terminado y verificado.
-
-## Entorno verificado (Fase 1)
-- Node v26.13.1, npm 11.20.0 (usar `npm.cmd` en PowerShell por la política de scripts), git 2.56.1, Docker 29.9.3, AWS CLI 2.43.5, gh 2.106.0.
-- AWS: identidad `arn:aws:iam::055896257711:user/dev-aws` (permisos por validar antes del despliegue).
-- GitHub: sesión `gh` activa como `emanuel1244`, scopes `repo`, `workflow`.
-- Git: sin `user.name`/`user.email` globales. Los commits usan `-c user.name/-c user.email` con la cuenta de GitHub, sin tocar la configuración.
-
-## Hechos de la API Wompi Sandbox (fuente: docs.wompi.co)
-- Base URL Sandbox: `https://sandbox.wompi.co/v1`. Llaves `pub_test_`, `prv_test_`, `test_events_`, `test_integrity_`.
-- Tokenización cifrada (recomendada): `GET /tokens/keys/tokenization` y `POST /tokens/cards` con un JWE (RSA-OAEP-256, A256GCM) en `payload`, autenticado con la llave pública. El navegador tokeniza directamente con Wompi; el backend nunca recibe número de tarjeta ni CVC.
-- Transacción: `POST /transactions` con `acceptance_token`, `amount_in_cents`, `currency=COP`, `reference`, `signature` (SHA256 de `referencia + monto + moneda + secreto de integridad`), `customer_email`, `payment_method {type: CARD, token, installments}`.
-- Consulta: `GET /transactions/{id}`. Estados: `PENDING`, `APPROVED`, `DECLINED`, `VOIDED`, `ERROR`.
-- Webhook `transaction.updated`: checksum SHA256 de los valores de `signature.properties` + `timestamp` + secreto de eventos, comparado con `X-Event-Checksum`. Wompi responde con reintentos si no recibe 200.
-- Tarjetas Sandbox: `4242 4242 4242 4242` aprueba, `4111 1111 1111 1111` rechaza, cualquier otra da `ERROR`.
-- Pendiente de confirmar al implementar: obtención del `acceptance_token` (`GET /merchants/{public_key}`).
-
-## Decisiones de infraestructura (a documentar en ARCHITECTURE.md)
-- Lambda dentro de VPC para llegar a RDS en subredes privadas. Lambda también debe llamar a Wompi (internet) y a Secrets Manager: requiere NAT (Gateway ~US$32/mes, o NAT instance ~US$4/mes) o VPC endpoint solo para Secrets Manager. Se presentará el costo y se pedirá autorización antes de crear recursos.
-- Conexiones: Prisma con `connection_limit=1` en Lambda; RDS Proxy como opción si el costo se autoriza.
-- Migraciones: ejecutadas por una Lambda/tarea dedicada, no al arrancar la API.
+Estado: `[x]` terminado y verificado, `[~]` parcial, `[ ]` pendiente.
 
 ## Fases
-- [x] Fase 1: análisis, verificación de herramientas, lectura de documentación Wompi.
-- [ ] Fase 2: backend (dominio, puertos, ROP, Prisma, endpoints, Swagger).
-- [ ] Fase 3: integración de pagos y webhooks.
-- [ ] Fase 4: frontend (cinco pantallas, Redux, recuperación).
-- [ ] Fase 5: pruebas, cobertura > 80 % por proyecto, E2E.
-- [ ] Fase 6: seguridad y diseño.
-- [ ] Fase 7: AWS (requiere autorización de costos).
-- [ ] Fase 8: entrega, `FINAL_AUDIT.md`, repositorio público (requiere autorización).
+- [x] **Análisis:** requisitos, arquitectura (`ARCHITECTURE.md`), modelo de datos y estrategia de ramas.
+- [x] **Backend:** dominio, puertos, casos de uso con ROP, Prisma, PostgreSQL, migraciones con `CHECK`, seed, API REST, Swagger y validaciones (PR #2, #3 y #5).
+- [x] **Pagos:** tokenización en el navegador, tokens de aceptación, firma de integridad, cobro único, consulta de estado, webhooks firmados, idempotencia y reconciliación (PR #6).
+- [x] **Frontend:** las 5 pantallas, Redux con 4 slices, recuperación del progreso, backdrop, validaciones e imágenes WebP (PR #7).
+- [x] **Calidad:** Jest en backend y frontend por encima del 85 %, E2E con Playwright (mocks, responsive y Sandbox real) (PR #7, #8 y #10).
+- [x] **Seguridad:** OWASP, HTTPS, CSP, HSTS, Helmet, CORS, límite de peticiones y secretos en Secrets Manager (`SECURITY.md`).
+- [x] **AWS:** CloudFormation con CloudFront, S3, API Gateway, Lambda, RDS, Secrets Manager, CloudWatch y EventBridge. Desplegado y verificado con pagos contra el Sandbox (PR #9).
+- [~] **Entrega:** README, `FINAL_AUDIT.md`, PR a `main` y repositorio público.
 
-## Ramas
-`main` / `develop` / `docs/project-documentation` / `feature/backend-domain` / `feature/backend-inventory` / `feature/backend-transactions` / `feature/payment-integration` / `feature/payment-webhooks` / `feature/frontend-*` / `test/*` / `infra/aws-deployment`.
-Integración mediante PR en GitHub cuando exista el remoto (requiere autorización para crearlo).
+## Hechos de la integración (documentación oficial de la pasarela)
+- **Sandbox de la prueba:** entorno UAT. La URL se configura en `PAYMENT_API_URL`, nunca en el código. Las llaves usan el prefijo `stagtest_`.
+- **Tokenización:** `POST /tokens/cards` con la llave pública, desde el navegador.
+- **Tokens de aceptación:** `GET /merchants/info` con el header `x-merchant-public-key`. El endpoint con la llave en la URL se retiró el 31/10/2026.
+- **Transacción:** `POST /transactions` con `signature` = SHA-256(referencia + monto + moneda + secreto de integridad).
+- **Webhook:** checksum SHA-256 de los valores de `signature.properties`, más `timestamp` y el secreto de eventos.
 
-## Bloqueos y datos que necesito del usuario
-1. Llaves Sandbox en `backend/.env` y `frontend/.env` locales (nunca en el chat).
-2. Autorización de costos AWS (Fase 7).
-3. Autorización para crear el repositorio público (Fase 8).
+## Decisiones tomadas en el camino
+- **Puerto local:** PostgreSQL local en el 5433, porque el 5432 lo usa un PostgreSQL instalado en Windows.
+- **NAT:** instancia `t4g.micro`. La cuenta está en el plan gratuito de AWS, que rechaza `t4g.nano`.
+- **Migraciones en Lambda:** las aplica un migrador SQL propio, porque el CLI de Prisma no corre en un sistema de archivos de solo lectura.
+- **Autenticación:** sin Cognito. La compra es de invitado y ningún endpoint pertenece a un usuario.
