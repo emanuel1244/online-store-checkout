@@ -12,8 +12,8 @@ Parameters:
     Description: S3 key of the backend package (backend-<timestamp>.zip)
   PaymentApiOrigin:
     Type: String
-    Default: https://api-sandbox.co.uat.wompi.dev
-    Description: Payment provider Sandbox origin allowed in the frontend CSP (card tokenization)
+    AllowedPattern: '^https://[a-z0-9.-]+$'
+    Description: Payment provider Sandbox origin allowed in the frontend CSP (passed by deploy.ps1 from backend/.env)
 
 Resources:
   # ---------------------------------------------------------------- network

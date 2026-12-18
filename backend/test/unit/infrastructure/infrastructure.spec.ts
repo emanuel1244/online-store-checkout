@@ -9,11 +9,11 @@ import { err, ok } from '../../../src/shared/result';
 const env = {
   DATABASE_URL: 'postgresql://x',
   CORS_ORIGINS: 'http://a.com, http://b.com,',
-  WOMPI_API_URL: 'https://api-sandbox.example/v1/',
-  WOMPI_PUBLIC_KEY: 'pub_test_1',
-  WOMPI_PRIVATE_KEY: 'prv_test_1',
-  WOMPI_EVENTS_SECRET: 'test_events_1',
-  WOMPI_INTEGRITY_SECRET: 'test_integrity_1',
+  PAYMENT_API_URL: 'https://api-sandbox.example/v1/',
+  PAYMENT_PUBLIC_KEY: 'pub_test_1',
+  PAYMENT_PRIVATE_KEY: 'prv_test_1',
+  PAYMENT_EVENTS_SECRET: 'test_events_1',
+  PAYMENT_INTEGRITY_SECRET: 'test_integrity_1',
 };
 
 describe('loadConfig', () => {
@@ -27,10 +27,10 @@ describe('loadConfig', () => {
   });
 
   it('fails fast on missing, invalid or production values', () => {
-    expect(() => loadConfig({ ...env, WOMPI_PRIVATE_KEY: ' ' })).toThrow('WOMPI_PRIVATE_KEY');
+    expect(() => loadConfig({ ...env, PAYMENT_PRIVATE_KEY: ' ' })).toThrow('PAYMENT_PRIVATE_KEY');
     expect(() => loadConfig({ ...env, PORT: '-1' })).toThrow('PORT');
-    expect(() => loadConfig({ ...env, WOMPI_PUBLIC_KEY: 'pub_prod_1' })).toThrow('Sandbox');
-    expect(() => loadConfig({ ...env, WOMPI_API_URL: 'https://production.example/v1' })).toThrow('Sandbox');
+    expect(() => loadConfig({ ...env, PAYMENT_PUBLIC_KEY: 'pub_prod_1' })).toThrow('Sandbox');
+    expect(() => loadConfig({ ...env, PAYMENT_API_URL: 'https://production.example/v1' })).toThrow('Sandbox');
   });
 });
 
@@ -93,6 +93,12 @@ describe('System adapters', () => {
 });
 
 describe('PrismaService', () => {
+  it('reports healthy when the query succeeds', async () => {
+    const service = new PrismaService({ datasources: { db: { url: 'postgresql://u:p@127.0.0.1:1/x' } } });
+    jest.spyOn(service, '$queryRaw').mockResolvedValueOnce([1] as never);
+    expect(await service.isHealthy()).toBe(true);
+  });
+
   it('reports unhealthy when the query fails', async () => {
     const service = new PrismaService({ datasources: { db: { url: 'postgresql://u:p@127.0.0.1:1/x' } } });
     jest.spyOn(service, '$queryRaw').mockRejectedValueOnce(new Error('down'));

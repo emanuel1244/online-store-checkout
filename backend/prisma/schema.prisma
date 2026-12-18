@@ -84,7 +84,7 @@ model Transaction {
   currency              String            @default("COP") @db.VarChar(3)
   status                TransactionStatus @default(PENDING)
   statusMessage         String?           @map("status_message") @db.VarChar(255)
-  paymentProvider       String            @default("WOMPI") @map("payment_provider") @db.VarChar(30)
+  paymentProvider       String            @default("CARD_GATEWAY") @map("payment_provider") @db.VarChar(30)
   providerTransactionId String?           @unique @map("provider_transaction_id") @db.VarChar(64)
   paymentRequestedAt    DateTime?         @map("payment_requested_at")
   expiresAt             DateTime          @map("expires_at")

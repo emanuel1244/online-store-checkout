@@ -60,6 +60,9 @@ Write-Log ("package size MB: " + [math]::Round((Get-Item $zip).Length / 1MB, 1))
 Invoke-Step 'upload package' { aws s3 cp $zip "s3://$artifacts/$key" --region $Region --only-show-errors } | Out-Null
 
 # 3. Application stack (RDS and CloudFront take ~15-20 minutes the first time)
+$apiUrlLine = Get-Content "$root\backend\.env" | Where-Object { $_ -match '^PAYMENT_API_URL=' } | Select-Object -First 1
+$paymentUri = [Uri]($apiUrlLine.Substring($apiUrlLine.IndexOf('=') + 1).Trim())
+$paymentOrigin = "$($paymentUri.Scheme)://$($paymentUri.Host)"
 $status = aws cloudformation describe-stacks --region $Region --stack-name checkout-app --query 'Stacks[0].StackStatus' --output text 2>$null
 if ($status -eq 'ROLLBACK_IN_PROGRESS') {
   Invoke-Step 'wait for previous rollback' { aws cloudformation wait stack-rollback-complete --region $Region --stack-name checkout-app } | Out-Null
@@ -73,7 +76,7 @@ if ($status -eq 'ROLLBACK_COMPLETE') {
 Invoke-Step 'app stack' {
   aws cloudformation deploy --region $Region --stack-name checkout-app --template-file "$root\infrastructure\app.yml" `
     --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset `
-    --parameter-overrides "ArtifactsBucket=$artifacts" "CodeKey=$key"
+    --parameter-overrides "ArtifactsBucket=$artifacts" "CodeKey=$key" "PaymentApiOrigin=$paymentOrigin"
 } | Out-Null
 $domain = Get-Output 'checkout-app' 'CloudFrontDomain'
 $distributionId = Get-Output 'checkout-app' 'DistributionId'
@@ -84,7 +87,7 @@ Write-Log "site: https://$domain"
 
 # 4. Application secret (values never printed)
 $values = @{ CORS_ORIGINS = "https://$domain" }
-Get-Content "$root\backend\.env" | Where-Object { $_ -match '^WOMPI_[A-Z_]+=' } | ForEach-Object {
+Get-Content "$root\backend\.env" | Where-Object { $_ -match '^PAYMENT_[A-Z_]+=' } | ForEach-Object {
   $i = $_.IndexOf('='); $values[$_.Substring(0, $i)] = $_.Substring($i + 1).Trim()
 }
 $secretFile = Join-Path $env:TEMP 'checkout-app-secret.json'

@@ -52,8 +52,8 @@ const rejectionMessage = (body: unknown): string => {
 };
 
 /** Adapter for the payment provider REST API (Sandbox). Private key never leaves the backend. */
-export class WompiPaymentGateway implements PaymentGateway {
-  private readonly logger = new Logger(WompiPaymentGateway.name);
+export class ProviderPaymentGateway implements PaymentGateway {
+  private readonly logger = new Logger(ProviderPaymentGateway.name);
 
   constructor(
     private readonly config: PaymentProviderConfig,

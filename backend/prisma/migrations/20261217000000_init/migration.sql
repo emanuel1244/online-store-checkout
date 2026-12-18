@@ -62,7 +62,7 @@ CREATE TABLE "transactions" (
     "currency" VARCHAR(3) NOT NULL DEFAULT 'COP',
     "status" "TransactionStatus" NOT NULL DEFAULT 'PENDING',
     "status_message" VARCHAR(255),
-    "payment_provider" VARCHAR(30) NOT NULL DEFAULT 'WOMPI',
+    "payment_provider" VARCHAR(30) NOT NULL DEFAULT 'CARD_GATEWAY',
     "provider_transaction_id" VARCHAR(64),
     "payment_requested_at" TIMESTAMP(3),
     "expires_at" TIMESTAMP(3) NOT NULL,

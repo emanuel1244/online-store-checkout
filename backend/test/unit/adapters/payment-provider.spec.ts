@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { WompiEventVerifier } from '../../../src/adapters/outbound/payments/wompi-event.verifier';
-import { WompiPaymentGateway, integritySignature } from '../../../src/adapters/outbound/payments/wompi-payment.gateway';
+import { ProviderEventVerifier } from '../../../src/adapters/outbound/payments/provider-event.verifier';
+import { ProviderPaymentGateway, integritySignature } from '../../../src/adapters/outbound/payments/provider-payment.gateway';
 
 const config = {
   apiUrl: 'https://sandbox.example/v1',
@@ -18,7 +18,7 @@ const txBody = { id: 'prov-1', reference: 'REF-1', status: 'APPROVED', status_me
 const gatewayWith = (...responses: Array<Response | Error>) => {
   const fetchFn = jest.fn();
   responses.forEach((r) => (r instanceof Error ? fetchFn.mockRejectedValueOnce(r) : fetchFn.mockResolvedValueOnce(r)));
-  return { gateway: new WompiPaymentGateway(config, fetchFn as unknown as typeof fetch), fetchFn };
+  return { gateway: new ProviderPaymentGateway(config, fetchFn as unknown as typeof fetch), fetchFn };
 };
 
 const payment = {
@@ -40,7 +40,7 @@ describe('integritySignature', () => {
   });
 });
 
-describe('WompiPaymentGateway', () => {
+describe('ProviderPaymentGateway', () => {
   beforeEach(() => jest.spyOn(console, 'warn').mockImplementation(() => undefined));
 
   it('creates a card transaction signed with the integrity secret and the private key', async () => {
@@ -124,8 +124,8 @@ describe('WompiPaymentGateway', () => {
   });
 });
 
-describe('WompiEventVerifier', () => {
-  const verifier = new WompiEventVerifier(config.eventsSecret);
+describe('ProviderEventVerifier', () => {
+  const verifier = new ProviderEventVerifier(config.eventsSecret);
   const transaction = { id: 'prov-1', reference: 'REF-1', status: 'APPROVED', amount_in_cents: 1000 };
   const signed = (overrides: Record<string, unknown> = {}, data: Record<string, unknown> = { transaction }) => {
     const properties = ['transaction.id', 'transaction.status', 'transaction.amount_in_cents'];
@@ -158,7 +158,7 @@ describe('WompiEventVerifier', () => {
     const tampered = signed({}, { transaction: { ...transaction, amount_in_cents: 1 } });
     const invalid = { success: false, error: expect.objectContaining({ code: 'INVALID_EVENT_SIGNATURE' }) };
     expect(verifier.verify(tampered, undefined)).toEqual(invalid);
-    expect(new WompiEventVerifier('other').verify(signed(), undefined)).toEqual(invalid);
+    expect(new ProviderEventVerifier('other').verify(signed(), undefined)).toEqual(invalid);
     expect(verifier.verify(signed(), 'abc')).toEqual(invalid);
     expect(verifier.verify({ ...signed(), timestamp: 'x' }, undefined)).toEqual(invalid);
     expect(verifier.verify({ ...signed(), signature: { properties: [1], checksum: 'x' } }, undefined)).toEqual(invalid);
