@@ -104,12 +104,13 @@ Resources:
       SecurityGroupIngress:
         - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref LambdaSecurityGroup }
 
-  # Cheap NAT for a demo (single instance, no managed HA). A NAT Gateway costs ~10x more.
+  # Cheap NAT for a demo (single instance, no managed HA). A NAT Gateway costs several times more.
+  # t4g.micro: smallest type allowed on AWS Free plan accounts (t4g.nano is rejected there).
   NatInstance:
     Type: AWS::EC2::Instance
     DependsOn: PublicRoute
     Properties:
-      InstanceType: t4g.nano
+      InstanceType: t4g.micro
       ImageId: '{{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64}}'
       SubnetId: !Ref PublicSubnet
       SecurityGroupIds: [!Ref NatSecurityGroup]
@@ -160,7 +161,7 @@ Resources:
     Properties:
       DBInstanceIdentifier: checkout-db
       Engine: postgres
-      EngineVersion: '16'
+      EngineVersion: '16.13'
       DBInstanceClass: db.t4g.micro
       AllocatedStorage: '20'
       StorageType: gp3

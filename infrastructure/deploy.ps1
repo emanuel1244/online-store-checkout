@@ -60,6 +60,16 @@ Write-Log ("package size MB: " + [math]::Round((Get-Item $zip).Length / 1MB, 1))
 Invoke-Step 'upload package' { aws s3 cp $zip "s3://$artifacts/$key" --region $Region --only-show-errors } | Out-Null
 
 # 3. Application stack (RDS and CloudFront take ~15-20 minutes the first time)
+$status = aws cloudformation describe-stacks --region $Region --stack-name checkout-app --query 'Stacks[0].StackStatus' --output text 2>$null
+if ($status -eq 'ROLLBACK_IN_PROGRESS') {
+  Invoke-Step 'wait for previous rollback' { aws cloudformation wait stack-rollback-complete --region $Region --stack-name checkout-app } | Out-Null
+  $status = 'ROLLBACK_COMPLETE'
+}
+if ($status -eq 'ROLLBACK_COMPLETE') {
+  # A failed first creation cannot be updated; it holds no data, so it is removed before retrying.
+  Invoke-Step 'delete failed stack' { aws cloudformation delete-stack --region $Region --stack-name checkout-app } | Out-Null
+  Invoke-Step 'wait for delete' { aws cloudformation wait stack-delete-complete --region $Region --stack-name checkout-app } | Out-Null
+}
 Invoke-Step 'app stack' {
   aws cloudformation deploy --region $Region --stack-name checkout-app --template-file "$root\infrastructure\app.yml" `
     --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset `
