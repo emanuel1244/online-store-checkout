@@ -89,11 +89,11 @@ npm install && npm run dev                # http://localhost:5173 (proxy /api ->
 |---|---|---|
 | `DATABASE_URL`, `TEST_DATABASE_URL` | backend | PostgreSQL de desarrollo y de pruebas |
 | `CORS_ORIGINS` | backend | Orígenes permitidos para el navegador |
-| `WOMPI_API_URL` | backend | URL del Sandbox de la pasarela |
-| `WOMPI_PUBLIC_KEY` | backend | Tokens de aceptación |
-| `WOMPI_PRIVATE_KEY` | backend | Crear y consultar transacciones (solo backend) |
-| `WOMPI_EVENTS_SECRET` | backend | Verificar los webhooks (solo backend) |
-| `WOMPI_INTEGRITY_SECRET` | backend | Firma de integridad del pago (solo backend) |
+| `PAYMENT_API_URL` | backend | URL del Sandbox de la pasarela |
+| `PAYMENT_PUBLIC_KEY` | backend | Tokens de aceptación |
+| `PAYMENT_PRIVATE_KEY` | backend | Crear y consultar transacciones (solo backend) |
+| `PAYMENT_EVENTS_SECRET` | backend | Verificar los webhooks (solo backend) |
+| `PAYMENT_INTEGRITY_SECRET` | backend | Firma de integridad del pago (solo backend) |
 | `BASE_FEE_IN_CENTS`, `SHIPPING_COST_IN_CENTS`, `RESERVATION_TTL_MINUTES` | backend | Tarifa base, envío y vigencia de la reserva |
 | `VITE_PAYMENT_API_URL`, `VITE_PAYMENT_PUBLIC_KEY` | frontend | Tokenizar la tarjeta (solo la llave pública) |
 
@@ -105,6 +105,7 @@ Los archivos `.env` están en `.gitignore`. En AWS las llaves viven en Secrets M
 |---|---|---|
 | GET | `/api/products`, `/api/products/:id`, `/api/products/:id/inventory` | Catálogo y stock |
 | POST | `/api/customers` | Crea el cliente o lo actualiza por correo |
+| GET | `/api/customers/:id` | Perfil público del cliente (sin correo ni teléfono) |
 | POST | `/api/transactions` | Crea la transacción `PENDING`, reserva stock y calcula el total en el servidor (header opcional `Idempotency-Key`) |
 | GET | `/api/transactions/:reference` | Consulta una transacción |
 | GET | `/api/payments/acceptance-tokens` | Contratos que el comprador debe aceptar |
@@ -118,6 +119,8 @@ Códigos de error: 400 (validación), 401 (firma de webhook inválida), 404, 409
 
 ## Integración con el Sandbox
 
+**Cuándo se crea la transacción `PENDING`.** El enunciado la ubica al hacer clic en pagar. Yo la creo al pasar del formulario al resumen. Así el resumen muestra precio, tarifa base, envío y total calculados por el servidor, y el stock queda reservado mientras el cliente decide. El clic en pagar solo ejecuta el cobro sobre esa transacción ya creada. Si el cliente no paga, el job libera la reserva cuando vence (15 minutos) y la transacción queda en `EXPIRED`.
+
 1. El navegador tokeniza la tarjeta con la llave pública (`POST /tokens/cards`).
 2. El backend obtiene los tokens de aceptación (`GET /merchants/info`), firma el pago y crea la transacción con la llave privada (`POST /transactions`).
 3. El backend consulta el estado por unos segundos (`GET /transactions/:id`). El webhook y el job programado resuelven los pagos que siguen pendientes.
@@ -127,8 +130,10 @@ Tarjetas de prueba: `4242 4242 4242 4242` se aprueba y `4111 1111 1111 1111` se 
 ## Pruebas
 
 ```bash
-cd backend && npm run test:cov    # unitarias + integración (requiere docker compose up)
+cd backend && npm run test:cov    # SOLO unitarias, sin base de datos (umbral 85 %)
+cd backend && npm run test:integration  # integración contra PostgreSQL (requiere docker compose up)
 cd frontend && npm run test:cov   # unitarias + componentes (React Testing Library)
+npm run lint                      # en backend/ y frontend/ (ESLint + typescript-eslint)
 cd e2e && npm install && npm test # Playwright con mocks (iPhone SE + 4 resoluciones)
 cd e2e && npm run test:sandbox    # contra el Sandbox real (backend corriendo)
 cd backend && npm run sandbox:smoke  # pago aprobado y rechazado vía API contra el Sandbox
@@ -140,12 +145,22 @@ Las pruebas con mocks no dependen del Sandbox. Solo `test:sandbox` y `sandbox:sm
 
 | Proyecto | Pruebas | Sentencias | Ramas | Funciones | Líneas |
 |---|---|---|---|---|---|
-| Backend (unitarias + integración con PostgreSQL) | 133 / 133 | 99,85 % | 95,38 % | 99,41 % | 100 % |
-| Frontend (unitarias + componentes) | 59 / 59 | 99,81 % | 95,74 % | 99,26 % | 100 % |
-| E2E con mocks (Edge, iPhone SE + layouts) | 14 / 14 | | | | |
+| **Backend: unitarias** (sin base de datos, los 33 archivos de `src/`) | 105 / 105 | **99,86 %** | 97,02 % | 99,45 % | 100 % |
+| **Frontend: unitarias + componentes** | 59 / 59 | **99,81 %** | 95,74 % | 99,26 % | 100 % |
+| Backend: integración (PostgreSQL real, concurrencia, HTTP, migrador) | 50 / 50 | | | | |
+| E2E con mocks (Edge, iPhone SE + 4 resoluciones) | 14 / 14 | | | | |
 | E2E contra el Sandbox real | 2 / 2 | | | | |
 
-El umbral configurado en Jest es del 85 % por proyecto. Las capturas de las 4 pantallas en 4 resoluciones están en `e2e/screenshots/`.
+- **Umbral:** Jest exige un 85 % por proyecto.
+- **Archivos contados:** la cobertura unitaria del backend incluye todos los archivos de `src/`, también los que ninguna prueba carga.
+- **Exclusiones:** quedan fuera `main.ts`, `lambda.ts`, los `*.module.ts` y las interfaces de `domain/ports`, que no tienen código ejecutable.
+- **Dobles de prueba:** las pruebas unitarias usan repositorios en memoria, un cliente Prisma simulado y una pasarela falsa. Ninguna depende del Sandbox.
+- **CI:** GitHub Actions corre las mismas pruebas, el lint y las E2E en Chromium, Firefox y WebKit (el motor de Safari).
+- **Capturas:** las 4 pantallas en 4 resoluciones están en `e2e/screenshots/`.
+
+### Seguridad verificada
+
+[Mozilla Observatory](https://developer.mozilla.org/en-US/observatory/analyze?host=d28gf7r7w2xi0.cloudfront.net) sobre la URL desplegada: **A+ (115 puntos), 12 de 12 pruebas superadas**. El detalle está en [SECURITY.md](SECURITY.md).
 
 ## Despliegue en AWS
 
@@ -175,9 +190,15 @@ El costo estimado es de unos US$26 al mes. Todo se borra con `aws cloudformation
 
 Uso Git Flow simplificado: `main` para la entrega, `develop` para integrar y ramas `feature/*`, `fix/*`, `test/*`, `infra/*` y `docs/*` que entran por PR con commits progresivos. Los PR están en el repositorio, desde el #1 (plan y arquitectura) hasta el de infraestructura.
 
+## Uso de inteligencia artificial
+
+Desarrollé con Kiro como asistente para analizar los requisitos, diseñar, generar y revisar código, escribir pruebas y documentar. Todo el código se ejecutó y se validó con las pruebas, el lint y los despliegues descritos arriba. La IA ayudó a detectar varios problemas reales, por ejemplo:
+- el foco del modal saltaba con cada tecla;
+- un mock de E2E interceptaba los módulos de Vite;
+- el plan gratuito de AWS rechazaba `t4g.nano`.
+
 ## Limitaciones conocidas
 
-- **Tokenización:** se usa la tokenización simple por HTTPS. La pasarela recomienda la tokenización cifrada con JWE, que está pendiente.
-- **Navegadores:** las E2E corren en Edge (motor Chromium). Firefox y Safari (WebKit) no se han probado de forma automatizada.
-- **Lint:** no hay configuración de ESLint ni Prettier. El tipado estricto lo verifica `tsc`.
-- **NAT:** es una sola instancia, sin alta disponibilidad administrada.
+- **Tokenización:** uso la tokenización simple por HTTPS. La pasarela también ofrece una versión cifrada con JWE.
+- **NAT:** es una sola instancia, sin alta disponibilidad administrada. Es suficiente para una demo; en producción usaría un NAT Gateway.
+- **Base de datos:** la columna `payment_provider` conserva en las bases ya desplegadas el valor creado por la primera versión de la migración.
