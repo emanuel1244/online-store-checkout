@@ -78,7 +78,9 @@ export const renderApp = (ui: ReactElement, preloaded?: Partial<RootStateShape>,
   const store = createAppStore(preloaded ?? state({}), window.sessionStorage);
   const utils = render(
     <Provider store={store}>
-      <MemoryRouter initialEntries={[route]}>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={[route]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        {ui}
+      </MemoryRouter>
     </Provider>,
   );
   return { store, ...utils };
