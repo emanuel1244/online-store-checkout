@@ -10,9 +10,12 @@ Tienda de una sola página que vende un catálogo de productos con pago con tarj
 
 | | URL |
 |---|---|
-| Aplicación | _se completa al verificar el despliegue_ |
-| API | _misma URL + `/api`_ |
-| Swagger | _misma URL + `/api/docs`_ |
+| Aplicación | https://d28gf7r7w2xi0.cloudfront.net |
+| API | https://d28gf7r7w2xi0.cloudfront.net/api (por ejemplo `/api/health`, `/api/products`) |
+| Swagger | https://d28gf7r7w2xi0.cloudfront.net/api/docs |
+| Webhook (Sandbox) | https://d28gf7r7w2xi0.cloudfront.net/api/webhooks/payments |
+
+Desplegado en AWS `us-west-2` con `infrastructure/deploy.ps1`. Comprobado después del despliegue: `/api/health` responde `{"status":"ok","database":"up"}`, hay 3 productos cargados por el seed y el frontend responde 200 con los encabezados CSP y HSTS. El smoke test contra el Sandbox (`API_URL=https://d28gf7r7w2xi0.cloudfront.net/api npm run sandbox:smoke`) dio: tarjeta 4242 `APPROVED` con el stock bajando de 10 a 9, y tarjeta 4111 `DECLINED` con el stock sin cambios. Swagger y las rutas de la SPA responden 200.
 
 ## Arquitectura
 
