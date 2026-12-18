@@ -16,8 +16,7 @@
     "test:cov": "jest --coverage --runInBand",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate deploy",
-    "prisma:seed": "ts-node prisma/seed.ts",
-    "package:lambda": "node scripts/package-lambda.js"
+    "prisma:seed": "ts-node prisma/seed.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"
@@ -37,6 +36,7 @@
     "rxjs": "7.8.2"
   },
   "devDependencies": {
+    "@aws-sdk/client-secrets-manager": "^3.1193.0",
     "@eslint/js": "9.35.0",
     "@nestjs/testing": "11.1.6",
     "@types/aws-lambda": "8.10.152",
